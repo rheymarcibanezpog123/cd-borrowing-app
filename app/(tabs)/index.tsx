@@ -1,98 +1,244 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useState, useEffect } from "react";
+import {
+  View,
+  Text,
+  FlatList,
+  Button,
+  TextInput,
+  StyleSheet,
+  Alert,
+} from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+const PENALTY_RATE = 2;
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  
+  const [inventory, setInventory] = useState([
+    { id: "1", title: "Thriller", artist: "Michael Jackson", copies: 3 },
+    { id: "2", title: "Back in Black", artist: "AC/DC", copies: 2 },
+    { id: "3", title: "21", artist: "Adele", copies: 4 },
+  ]);
+
+  const [borrowed, setBorrowed] = useState<any[]>([]);
+  const [borrowerName, setBorrowerName] = useState("");
+  const [totalIncome, setTotalIncome] = useState(0);
+  const [totalBorrowed, setTotalBorrowed] = useState(0);
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  useEffect(() => {
+    saveData();
+  }, [inventory, borrowed, totalIncome, totalBorrowed]);
+
+  
+  const loadData = async () => {
+    const data = await AsyncStorage.getItem("cdData");
+    if (data) {
+      const parsed = JSON.parse(data);
+      setInventory(parsed.inventory);
+      setBorrowed(parsed.borrowed);
+      setTotalIncome(parsed.totalIncome);
+      setTotalBorrowed(parsed.totalBorrowed);
+    }
+  };
+
+  
+  const saveData = async () => {
+    const data = {
+      inventory,
+      borrowed,
+      totalIncome,
+      totalBorrowed,
+    };
+    await AsyncStorage.setItem("cdData", JSON.stringify(data));
+  };
+
+  
+  const borrowCD = (cd: any) => {
+
+  if (cd.copies === 0) {
+    Alert.alert("CD not available");
+    return;
+  }
+
+  if (!borrowerName) {
+    Alert.alert("Enter borrower name");
+    return;
+  }
+
+  const today = new Date();
+  const due = new Date();
+  due.setDate(today.getDate() + 7);
+
+  const record = {
+    id: Date.now().toString(),
+    title: cd.title,
+    borrower: borrowerName,
+    borrowDate: today.toDateString(),
+    dueDate: due.toDateString(),
+    penalty: 0   
+  };
+
+  setBorrowed([...borrowed, record]);
+  setTotalBorrowed(totalBorrowed + 1);
+
+  const updatedInventory = inventory.map((item) =>
+    item.id === cd.id ? { ...item, copies: item.copies - 1 } : item
+  );
+
+  setInventory(updatedInventory);
+  setBorrowerName("");
+};
+  
+  const returnCD = (item: any) => {
+
+    const today = new Date();
+    const due = new Date(item.dueDate);
+
+    let penalty = 0;
+
+    if (today > due) {
+      const diff = Math.ceil(
+        (today.getTime() - due.getTime()) / (1000 * 60 * 60 * 24)
+      );
+      penalty = diff * PENALTY_RATE;
+    }
+
+    setTotalIncome(totalIncome + penalty);
+
+    const updatedBorrowed = borrowed.filter((b) => b.id !== item.id);
+    setBorrowed(updatedBorrowed);
+
+    const updatedInventory = inventory.map((cd) =>
+      cd.title === item.title ? { ...cd, copies: cd.copies + 1 } : cd
+    );
+
+    setInventory(updatedInventory);
+
+    Alert.alert("Returned", `Penalty: PHP ${penalty}`);
+  };
+
+  
+  const calculatePenalty = (item: any) => {
+    const today = new Date();
+    const due = new Date(item.dueDate);
+
+    if (today <= due) return 0;
+
+    const diff = Math.ceil(
+      (today.getTime() - due.getTime()) / (1000 * 60 * 60 * 24)
+    );
+
+    return diff * PENALTY_RATE;
+  };
+
+  return (
+    <View style={styles.container}>
+
+      <Text style={styles.header}>CD Borrowing System</Text>
+
+      <TextInput
+        placeholder="Borrower Name"
+        value={borrowerName}
+        onChangeText={setBorrowerName}
+        style={styles.input}
+      />
+
+      
+      <Text style={styles.section}>Available CDs</Text>
+
+      <FlatList
+        data={inventory}
+        keyExtractor={(item) => item.id}
+        renderItem={({ item }) => (
+          <View style={styles.availableCard}>
+            <Text>
+              {item.title} - {item.artist}
+            </Text>
+            <Text>Copies: {item.copies}</Text>
+            <Button title="Borrow CD" onPress={() => borrowCD(item)} />
+          </View>
+        )}
+      />
+
+     
+      <Text style={styles.section}>Borrowed CDs</Text>
+
+<FlatList
+  data={borrowed}
+  keyExtractor={(item) => item.id}
+  renderItem={({ item }) => (
+    <View style={styles.borrowedCard}>
+      <Text>{item.title}</Text>
+      <Text>Borrower: {item.borrower}</Text>
+      <Text>Borrow Date: {item.borrowDate}</Text>
+      <Text>Due Date: {item.dueDate}</Text>
+      <Text style={{ color: calculatePenalty(item) > 0 ? 'red' : 'black' }}>
+        Penalty: PHP {calculatePenalty(item)}
+      </Text>
+      <Button title="Return CD" onPress={() => returnCD(item)} />
+    </View>
+  )}
+      />
+
+      
+      <View style={styles.summary}>
+        <Text>Total Income: PHP {totalIncome}</Text>
+        <Text>Total Borrowed CDs: {totalBorrowed}</Text>
+      </View>
+
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  container: {
+    flex: 1,
+    padding: 20,
+    marginTop: 40,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+
+  header: {
+    fontSize: 22,
+    fontWeight: "bold",
+    marginBottom: 10,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+
+  section: {
+    fontSize: 18,
+    marginTop: 20,
+    marginBottom: 10,
+  },
+
+  availableCard: {
+    backgroundColor: "#e8f4ff",
+    padding: 10,
+    marginBottom: 10,
+    borderRadius: 6,
+  },
+
+  borrowedCard: {
+    backgroundColor: "#ffe8e8",
+    padding: 10,
+    marginBottom: 10,
+    borderRadius: 6,
+  },
+
+  input: {
+    borderWidth: 1,
+    padding: 8,
+    marginBottom: 10,
+    borderRadius: 5,
+  },
+
+  summary: {
+    marginTop: 20,
+    padding: 10,
+    backgroundColor: "#ddd",
+    borderRadius: 6,
   },
 });
